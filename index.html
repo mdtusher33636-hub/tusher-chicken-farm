@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chicken Farm | File Library</title>
+<style>
+:root{--blue:#1769aa;--ink:#172b3a;--muted:#687887;--bg:#f3f7fb;--line:#dce6ef;--white:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Arial,sans-serif}
+header{background:linear-gradient(120deg,#0e4779,#2388c9);color:white;padding:28px 18px}
+.wrap{max-width:1120px;margin:auto;padding:0 16px}
+header h1{margin:0;font-size:clamp(24px,4vw,34px)}header p{margin:6px 0 0;opacity:.9}
+nav{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+button,.btn{border:0;border-radius:9px;padding:10px 15px;background:var(--blue);color:white;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}
+button.secondary,.btn.secondary{background:#e9f1f8;color:#17486d}button.danger{background:#b83232}
+main{max-width:1120px;margin:24px auto;padding:0 16px}
+.panel{background:white;border:1px solid var(--line);border-radius:15px;padding:20px;margin-bottom:18px;box-shadow:0 5px 18px #173a5610}
+.panel h2{margin:0 0 14px;font-size:20px}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+input,select{padding:11px 12px;border:1px solid #cbd8e3;border-radius:9px;font:inherit;max-width:100%}
+input[type=file]{width:100%;background:#f8fbfe}
+#adminPanel{display:none}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:15px}
+.file{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:white}
+.preview{height:155px;background:#eaf1f7;display:flex;align-items:center;justify-content:center;color:#567;font-size:42px}
+.preview img,.preview video{width:100%;height:100%;object-fit:cover}
+.fileinfo{padding:12px}.fileinfo strong{display:block;overflow-wrap:anywhere}
+.meta{font-size:12px;color:var(--muted);margin:5px 0 10px}
+.actions{display:flex;gap:7px;flex-wrap:wrap}.actions a,.actions button{font-size:12px;padding:7px 9px}
+.status{margin-top:10px;color:var(--muted);min-height:22px}.hidden{display:none!important}
+footer{text-align:center;color:var(--muted);padding:25px}
+@media(max-width:600px){.panel{padding:15px}.toolbar>*{width:100%}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>🐔 Chicken Farm File Library</h1>
+  <p>Photos, videos and farm documents — stored in Google Drive.</p>
+  <nav><button class="secondary" onclick="scrollToFiles()">Browse Files</button><button onclick="showLogin()">Admin Login</button></nav>
+</div></header>
+
+<main>
+  <section class="panel" id="adminPanel">
+    <h2>Admin Dashboard</h2>
+    <div id="loginBox">
+      <div class="toolbar">
+        <input id="pin" type="password" placeholder="Enter admin PIN" autocomplete="current-password">
+        <button onclick="login()">Login</button>
+      </div>
+    </div>
+    <div id="uploadBox" class="hidden">
+      <div class="toolbar" style="margin-bottom:12px">
+        <input id="fileInput" type="file" accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.txt">
+        <select id="category"><option>Photos</option><option>Videos</option><option>Documents</option><option>Farm Records</option><option>Other</option></select>
+        <select id="visibility"><option value="public">Public — show on website</option><option value="private">Private — admin only</option></select>
+        <button onclick="uploadFile()">Upload to Drive</button>
+        <button class="secondary" onclick="logout()">Logout</button>
+      </div>
+      <p class="meta">Maximum 8 MB per file in this starter version. Public files become viewable by anyone with the link.</p>
+    </div>
+    <div id="adminStatus" class="status"></div>
+  </section>
+
+  <section class="panel" id="filesSection">
+    <div class="toolbar" style="justify-content:space-between">
+      <h2 style="margin:0">Public Gallery</h2>
+      <div class="toolbar">
+        <select id="filter" onchange="renderFiles()"><option value="All">All categories</option><option>Photos</option><option>Videos</option><option>Documents</option><option>Farm Records</option><option>Other</option></select>
+        <button class="secondary" onclick="loadFiles()">Refresh</button>
+      </div>
+    </div>
+    <p class="status" id="galleryStatus">Loading files…</p>
+    <div class="grid" id="gallery"></div>
+  </section>
+</main>
+<footer>Chicken Farm File Library · Powered by Google Drive</footer>
+
+<iframe name="gasResponseFrame" id="gasResponseFrame" class="hidden"></iframe>
+<form id="gasPostForm" method="post" target="gasResponseFrame" class="hidden">
+  <input name="action"><input name="pin"><input name="token"><input name="name">
+  <input name="mimeType"><input name="data"><input name="category"><input name="visibility"><input name="fileId">
+</form>
+
+<script>
+/* Paste your deployed Apps Script Web App URL here. */
+const API_URL = "PASTE_YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL_HERE";
+let adminToken = sessionStorage.getItem("chickenFarmAdminToken") || "";
+let files = [];
+let pendingAction = "";
+
+function ready(){ return API_URL.startsWith("https://script.google.com/") && !API_URL.includes("PASTE_"); }
+function showLogin(){ document.getElementById("adminPanel").style.display="block"; document.getElementById("adminPanel").scrollIntoView({behavior:"smooth"}); }
+function scrollToFiles(){ document.getElementById("filesSection").scrollIntoView({behavior:"smooth"}); }
+function status(id,msg){document.getElementById(id).textContent=msg;}
+function post(action, fields){
+  if(!ready()){alert("First add your Apps Script Web App URL in index.html");return;}
+  const form=document.getElementById("gasPostForm");
+  form.action=API_URL;
+  form.querySelectorAll("input").forEach(i=>i.value="");
+  form.elements.action.value=action;
+  Object.keys(fields||{}).forEach(k=>{if(form.elements[k]) form.elements[k].value=fields[k];});
+  form.submit();
+}
+window.addEventListener("message",function(event){
+  const d=event.data;
+  if(!d || d.channel!=="chicken-farm-drive") return;
+  const r=d.payload||{};
+  if(pendingAction==="login"){
+    if(r.ok){adminToken=r.token;sessionStorage.setItem("chickenFarmAdminToken",adminToken);showAdmin(true);status("adminStatus","Login successful.");loadFiles();}
+    else status("adminStatus",r.error||"Login failed");
+  } else if(pendingAction==="upload"){
+    status("adminStatus",r.ok?"Upload complete. Refreshing gallery…":(r.error||"Upload failed"));
+    if(r.ok) loadFiles();
+  } else if(pendingAction==="delete"){
+    status("adminStatus",r.message||r.error||"Done");loadFiles();
+  } else if(pendingAction==="visibility"){
+    status("adminStatus",r.message||r.error||"Done");loadFiles();
+  }
+  pendingAction="";
+});
+function showAdmin(logged){
+  document.getElementById("adminPanel").style.display="block";
+  document.getElementById("loginBox").classList.toggle("hidden",logged);
+  document.getElementById("uploadBox").classList.toggle("hidden",!logged);
+}
+function login(){
+  const pin=document.getElementById("pin").value;
+  if(!pin){status("adminStatus","Enter your admin PIN.");return;}
+  pendingAction="login";post("login",{pin:pin});
+  document.getElementById("pin").value="";
+  status("adminStatus","Checking PIN…");
+}
+function logout(){
+  const old=adminToken;adminToken="";sessionStorage.removeItem("chickenFarmAdminToken");showAdmin(false);
+  post("logout",{token:old});status("adminStatus","Logged out.");
+}
+async function uploadFile(){
+  const f=document.getElementById("fileInput").files[0];
+  if(!f){status("adminStatus","Choose a file first.");return;}
+  if(f.size>8*1024*1024){status("adminStatus","File is larger than 8 MB.");return;}
+  if(!adminToken){status("adminStatus","Please login again.");showAdmin(false);return;}
+  status("adminStatus","Preparing file…");
+  const data=await new Promise((resolve,reject)=>{
+    const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=reject;reader.readAsDataURL(f);
+  });
+  pendingAction="upload";
+  post("upload",{token:adminToken,name:f.name,mimeType:f.type||"application/octet-stream",data:data,category:document.getElementById("category").value,visibility:document.getElementById("visibility").value});
+  status("adminStatus","Uploading to Google Drive…");
+  document.getElementById("fileInput").value="";
+}
+function jsonp(url){
+  return new Promise((resolve,reject)=>{
+    const cb="driveCb_"+Math.random().toString(36).slice(2);
+    const script=document.createElement("script");
+    const timer=setTimeout(()=>{cleanup();reject(new Error("Request timed out"));},20000);
+    function cleanup(){clearTimeout(timer);delete window[cb];script.remove();}
+    window[cb]=(data)=>{cleanup();resolve(data);};
+    script.onerror=()=>{cleanup();reject(new Error("Could not reach Apps Script"));};
+    script.src=url+(url.includes("?")?"&":"?")+"callback="+cb;
+    document.body.appendChild(script);
+  });
+}
+async function loadFiles(){
+  if(!ready()){status("galleryStatus","Set the Apps Script URL in index.html to connect your Drive.");return;}
+  status("galleryStatus","Loading…");
+  try{
+    const data=await jsonp(API_URL+"?action=list"+(adminToken?"&token="+encodeURIComponent(adminToken):""));
+    if(!data.ok)throw new Error(data.error||"Could not load files");
+    files=data.files||[];renderFiles();
+    status("galleryStatus",files.length+" public file(s) found.");
+  }catch(e){status("galleryStatus",e.message);}
+}
+function renderFiles(){
+  const filter=document.getElementById("filter").value;
+  const list=files.filter(f=>filter==="All"||f.category===filter);
+  const root=document.getElementById("gallery");root.innerHTML="";
+  list.forEach(f=>{
+    const card=document.createElement("article");card.className="file";
+    const preview=document.createElement("div");preview.className="preview";
+    if(f.mimeType.startsWith("image/")){const img=document.createElement("img");img.src=f.viewUrl;img.alt=f.name;preview.appendChild(img);}
+    else if(f.mimeType.startsWith("video/")){const v=document.createElement("video");v.src=f.viewUrl;v.controls=true;preview.appendChild(v);}
+    else preview.textContent=f.mimeType==="application/pdf"?"📄":"📁";
+    const info=document.createElement("div");info.className="fileinfo";
+    const title=document.createElement("strong");title.textContent=f.name;
+    const meta=document.createElement("div");meta.className="meta";meta.textContent=f.category+" · "+formatSize(f.size);
+    const actions=document.createElement("div");actions.className="actions";
+    const open=document.createElement("a");open.className="btn";open.href=f.viewUrl;open.target="_blank";open.rel="noopener";open.textContent="Open";
+    const dl=document.createElement("a");dl.className="btn secondary";dl.href=f.downloadUrl;dl.target="_blank";dl.rel="noopener";dl.textContent="Download";
+    actions.append(open,dl);
+    if(adminToken){
+      const del=document.createElement("button");del.className="danger";del.textContent="Delete";del.onclick=()=>deleteFile(f.id);
+      actions.appendChild(del);
+      const vis=document.createElement("button");vis.className="secondary";
+      vis.textContent=f.visibility==="public"?"Make private":"Make public";
+      vis.onclick=()=>visibility(f.id,f.visibility==="public"?"private":"public");
+      actions.appendChild(vis);
+    }
+    info.append(title,meta,actions);card.append(preview,info);root.appendChild(card);
+  });
+  if(!list.length)root.innerHTML="<p>No public files yet.</p>";
+}
+function deleteFile(id){if(!confirm("Move this file to Google Drive trash?"))return;pendingAction="delete";post("delete",{token:adminToken,fileId:id});}
+function visibility(id,value){pendingAction="visibility";post("visibility",{token:adminToken,fileId:id,visibility:value});}
+function formatSize(n){if(n<1024)return n+" B";if(n<1048576)return (n/1024).toFixed(1)+" KB";return (n/1048576).toFixed(1)+" MB";}
+if(adminToken)showAdmin(true);
+loadFiles();
+</script>
+</body>
+</html>
